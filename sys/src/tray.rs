@@ -25,6 +25,7 @@ extern "C" {
         login: c_int,
         update: *const std::ffi::c_char,
         failed: c_int,
+        alert: *const std::ffi::c_char,
     );
     fn fioTrayJobs(json: *const std::ffi::c_char);
     fn fioSyncDock();
@@ -69,17 +70,19 @@ pub fn tray_init() {}
 /// instead).
 ///
 /// `failed` is how many failed transfers in the queue nobody has ignored: while
-/// it is not zero the icon carries a red dot (see `mac/tray_darwin.m`).
+/// it is not zero the icon carries a red dot (see `mac/tray_darwin.m`). `alert`
+/// is a sign-in that was lost (empty for none), which carries the dot too.
 #[cfg(target_os = "macos")]
-pub fn tray_set(status: &str, title: &str, login: bool, update: &str, failed: usize) {
+pub fn tray_set(status: &str, title: &str, login: bool, update: &str, failed: usize, alert: &str) {
     let (cs, ct, cu): (CString, CString, CString) = (cstr(status), cstr(title), cstr(update));
+    let ca: CString = cstr(alert);
     let failed = i32::try_from(failed).unwrap_or(i32::MAX);
-    unsafe { fioTraySet(cs.as_ptr(), ct.as_ptr(), i32::from(login), cu.as_ptr(), failed) };
+    unsafe { fioTraySet(cs.as_ptr(), ct.as_ptr(), i32::from(login), cu.as_ptr(), failed, ca.as_ptr()) };
 }
 
 /// The menu's status line and update item; nothing to do outside macOS.
 #[cfg(not(target_os = "macos"))]
-pub fn tray_set(_status: &str, _title: &str, _login: bool, _update: &str, _failed: usize) {}
+pub fn tray_set(_status: &str, _title: &str, _login: bool, _update: &str, _failed: usize, _alert: &str) {}
 
 /// The running transfers, as the JSON the menu draws.
 #[cfg(target_os = "macos")]

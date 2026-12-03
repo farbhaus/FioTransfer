@@ -399,3 +399,28 @@ fn the_shell_draws_in_inter_not_eguis_default_face() {
          Inter is not in the proportional family"
     );
 }
+
+/// A lost sign-in is a banner over the screen, and Portal's button opens
+/// Settings, where its sign-in is.
+#[test]
+fn a_lost_sign_in_is_a_banner_over_the_screen() {
+    use fiotransfer_egui::model::SigninAlert;
+    let mut state = fixture_state(View::Watch);
+    state.toasts.clear();
+    state.signin_alerts = vec![SigninAlert {
+        portal: true,
+        title: "Signed out of Portal".into(),
+        text: "New or changed projects won't sync until you sign in.".into(),
+    }];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(WINDOW_WIDTH, WINDOW_HEIGHT))
+        .with_pixels_per_point(1.0)
+        .build_state(|ctx, app: &mut FioApp| app.draw(ctx), FioApp::new(state));
+    harness.run_steps(2);
+    let dir = ensure_shots_dir().expect("create /tmp/egui-shots");
+    harness.render().expect("render").save(dir.join("signed-out.png")).expect("save");
+    harness.get_by_label("Signed out of Portal");
+    harness.get_by_label("Sign in").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().state.view, View::Settings);
+}

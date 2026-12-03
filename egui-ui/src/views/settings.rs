@@ -1186,12 +1186,14 @@ fn portal_token_line(ui: &mut egui::Ui, state: &mut UiState, action: &mut Option
 ///
 /// A stored session names its admin ("Signed in as …") and offers "Sign out"
 /// instead of the two fields; opening the fields again would only ask for a
-/// password beside the session that already works.
+/// password beside the session that already works. When it doesn't, or is about
+/// to stop, the fields are there: the banner's "Sign in" leads here.
 fn portal_signin_line(ui: &mut egui::Ui, state: &mut UiState, action: &mut Option<Action>) {
     // Portal's own name for the session comes first: it is Portal's answer, not
     // the address anybody typed, and it is empty for a bearer token.
     let signed_in_as = state.portal.status.email.trim().to_string();
-    if !signed_in_as.is_empty() {
+    let works = !state.signin_alerts.iter().any(|a| a.portal);
+    if !signed_in_as.is_empty() && works {
         // The label on the left, "Sign out" on the card's edge, and who it is
         // underneath — the shape the "Enabled" row has.
         let words = format!("Signed in as {signed_in_as}");
@@ -2876,6 +2878,19 @@ mod tests {
                 "no code was asked for, so no row"
             );
         }
+    }
+
+    #[test]
+    fn a_session_that_stopped_working_asks_for_the_password() {
+        let mut ui_state = session_state();
+        ui_state.signin_alerts = vec![crate::model::SigninAlert {
+            portal: true,
+            title: String::new(),
+            text: String::new(),
+        }];
+        let harness = screen_harness(ui_state);
+        harness.get_by_label("Sign in");
+        assert!(harness.query_by_label("Signed in as ops@nightfall.tv").is_none());
     }
 
     #[test]

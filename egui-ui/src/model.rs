@@ -280,6 +280,8 @@ pub struct UiState {
     /// The folder `space_open` shows, as the app's cache has it.
     pub space_folder: SpaceFolderView,
     pub toasts: Vec<Toast>,
+    /// Sign-ins that are needed and missing: the banner over every screen.
+    pub signin_alerts: Vec<SigninAlert>,
     /// Frame.io destination the composer will upload to.
     pub destination: String,
     /// The running build's version, for Settings' "Version" row.
@@ -1462,6 +1464,15 @@ impl UiState {
     pub fn ask(&mut self, request: Request) {
         self.requests.push(request);
     }
+}
+
+/// One missing sign-in, as the banner shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SigninAlert {
+    /// Portal's sign-in is in Settings; Frame.io's opens the browser.
+    pub portal: bool,
+    pub title: String,
+    pub text: String,
 }
 
 /// Bytes as the webview front end words them (`fmtBytes` in app.js).

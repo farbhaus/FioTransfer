@@ -116,4 +116,17 @@ async fn concurrent_calls_share_one_refresh_and_stay_signed_in() {
     }
     assert!(auth.logged_in(), "concurrent 401s don't sign the user out");
     assert!(calls.load(Ordering::SeqCst) <= 2, "at most one more refresh for the burst of 401s");
+
+    // Adobe ends the session: that is told apart from the user signing out.
+    assert!(!auth.expired());
+    std::fs::write(
+        std::path::Path::new(&std::env::var("HOME").unwrap()).join("Library/Application Support/FioTransfer/token.json"),
+        r#"{"access_token":"old","refresh_token":"spent","expiry":1}"#,
+    )
+    .unwrap();
+    let auth = AuthManager::new(|| "client".to_string());
+    assert!(auth.token(&CancellationToken::new()).await.is_err());
+    assert!(!auth.logged_in() && auth.expired());
+    auth.logout();
+    assert!(!auth.expired());
 }

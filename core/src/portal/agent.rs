@@ -111,6 +111,9 @@ pub struct Report {
     /// Why nothing was done, when the whole run failed (no token, no URL,
     /// Portal unreachable, history closed). Nothing is changed when this is set.
     pub error: String,
+    /// `error` is a sign-in problem: nothing syncs until somebody signs in.
+    #[serde(default)]
+    pub signed_out: bool,
     /// What Portal said that this build read differently from how it was
     /// written: an unknown `sync` mode (read as `add_only`), or a `sync` side
     /// Portal named without a Frame.io folder. Not refusals — the watch was made
@@ -227,6 +230,7 @@ pub async fn reconcile(app: &App) -> Report {
         Ok(c) => c,
         Err(e) => {
             rep.error = e.to_string();
+            rep.signed_out = e.signed_out();
             return rep;
         }
     };
@@ -234,6 +238,7 @@ pub async fn reconcile(app: &App) -> Report {
         Ok(l) => l,
         Err(e) => {
             rep.error = e.to_string();
+            rep.signed_out = e.signed_out();
             return rep;
         }
     };

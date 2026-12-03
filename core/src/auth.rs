@@ -72,13 +72,15 @@ pub struct AuthManager {
 
 struct Inner {
     tok: Option<Token>,
+    /// Adobe refused the session, and nobody has signed in or out since.
+    expired: bool,
 }
 
 impl AuthManager {
     pub fn new<F: Fn() -> String + Send + Sync + 'static>(client_id: F) -> Arc<Self> {
         let tok = load_token();
         Arc::new(AuthManager {
-            inner: Mutex::new(Inner { tok }),
+            inner: Mutex::new(Inner { tok, expired: false }),
             client_id: Box::new(client_id),
             static_token: false,
             refreshing: tokio::sync::Mutex::new(()),
@@ -90,6 +92,7 @@ impl AuthManager {
         Arc::new(AuthManager {
             inner: Mutex::new(Inner {
                 tok: Some(Token { access_token: token.to_string(), refresh_token: "static".into(), expiry: now_unix() + 100 * 365 * 24 * 3600 }),
+                expired: false,
             }),
             client_id: Box::new(String::new),
             static_token: true,
@@ -178,6 +181,7 @@ impl AuthManager {
                     let mut g = self.inner.lock().unwrap();
                     if g.tok.as_ref().map(|t| t.refresh_token == refresh_token).unwrap_or(false) {
                         g.tok = None;
+                        g.expired = true;
                         drop(g);
                         clear_token();
                     }
@@ -188,8 +192,17 @@ impl AuthManager {
         }
     }
 
+    /// Whether Adobe ended the session, as opposed to the user signing out.
+    pub fn expired(&self) -> bool {
+        self.inner.lock().unwrap().expired
+    }
+
     pub fn logout(&self) {
-        self.inner.lock().unwrap().tok = None;
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.tok = None;
+            g.expired = false;
+        }
         clear_token();
     }
 
@@ -359,7 +372,11 @@ impl AuthManager {
             ("redirect_uri", redirect.as_str()),
         ];
         let t = self.token_request(cx, &form).await?;
-        self.inner.lock().unwrap().tok = Some(t.clone());
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.tok = Some(t.clone());
+            g.expired = false;
+        }
         save_token(&t);
         Ok(())
     }

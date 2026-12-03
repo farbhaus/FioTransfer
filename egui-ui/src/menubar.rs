@@ -152,8 +152,14 @@ async fn menu_loop(app: Arc<App>) {
         // queue): the icon carries a red dot while this is not zero, and the
         // status line says how many.
         let failed = app.mgr().map(|m| m.unresolved()).unwrap_or(0);
-        let (status, title) = status_line(up, down, active, failed);
-        tray::tray_set(&status, &title, login, &update_title(&app.update_status()), failed);
+        // A lost sign-in puts the same dot on the icon.
+        let alerts: Vec<&str> = app.signin_alerts().into_iter().map(|s| s.title()).collect();
+        let alert = alerts.join(" · ");
+        let (mut status, title) = status_line(up, down, active, failed);
+        if !alert.is_empty() {
+            status = format!("{alert} · {status}");
+        }
+        tray::tray_set(&status, &title, login, &update_title(&app.update_status()), failed, &alert);
         let jobs = if active > 0 { menu_jobs(&app.snapshot()) } else { r#"{"jobs":[],"more":0}"#.to_string() };
         if jobs != shown {
             tray::tray_jobs(&jobs);

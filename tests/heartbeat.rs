@@ -561,3 +561,82 @@ fn a_failed_reconcile_sends_no_heartbeat() {
     assert!(w.stub.heartbeats().is_empty(), "nothing was sent: {:?}", w.stub.paths());
     assert!(w.watches().is_empty());
 }
+
+// ---------- a lost sign-in warns ----------
+
+/// Portal refuses the credential: the app says so until Portal accepts one
+/// again. Portal being down in between neither raises nor clears the warning.
+#[test]
+fn a_portal_sign_out_warns_until_portal_accepts_a_sign_in() {
+    use fiotransfer::signin::Alert;
+    let w = World::new();
+    let warned = |w: &World| w.app.signin_alerts().contains(&Alert::Portal);
+    w.reconcile();
+    assert!(!warned(&w), "signed in");
+
+    *w.stub.state.links_status.lock().unwrap() = 404;
+    w.reconcile();
+    assert!(!warned(&w), "a broken Portal is not a sign-out");
+
+    *w.stub.state.links_status.lock().unwrap() = 401;
+    assert!(w.reconcile().signed_out);
+    assert!(warned(&w));
+
+    *w.stub.state.links_status.lock().unwrap() = 404;
+    w.reconcile();
+    assert!(warned(&w), "still signed out, as far as anyone knows");
+
+    w.app.settings.lock().unwrap().portal_enabled = false;
+    assert!(!warned(&w), "Portal is off");
+    w.app.settings.lock().unwrap().portal_enabled = true;
+
+    *w.stub.state.links_status.lock().unwrap() = 200;
+    w.reconcile();
+    assert!(!warned(&w));
+}
+
+/// No Frame.io session: a warning while a watch folder is on, and none on a
+/// machine that has nothing to stop.
+#[test]
+fn a_missing_frameio_sign_in_warns_while_a_watch_folder_is_on() {
+    use fiotransfer::signin::Alert;
+    let w = World::new();
+    assert!(!w.app.auth.logged_in());
+    assert!(!w.app.signin_alerts().contains(&Alert::Frameio));
+    w.seed_user_watch();
+    assert!(w.app.signin_alerts().contains(&Alert::Frameio));
+}
+
+/// Portal's session ends 14 days after the sign-in however much it is used: a
+/// warning on the last day, unless a bearer token is what the calls use.
+#[test]
+fn a_portal_session_on_its_last_day_warns() {
+    use fiotransfer::signin::Alert;
+    let w = World::new();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let signed_in = |hours_left: i64| {
+        let at = (now + hours_left * 3600 - 1_209_600) as u32;
+        // The four bytes as unpadded url-safe base64, as Portal writes them.
+        const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let bits = (at as u64) << 4; // 32 bits, padded to 36: six digits
+        let t: String = (0..6).rev().map(|i| ABC[(bits >> (6 * i) & 63) as usize] as char).collect();
+        portal::save_session(&portal::Session {
+            base: w.stub.base.clone(),
+            email: "ops@example.com".into(),
+            cookies: vec![format!("portal_session=e30.{t}.sig; path=/; Max-Age=1209600; httponly")],
+        })
+        .unwrap();
+        w.reconcile();
+        w.app.signin_alerts().contains(&Alert::PortalSoon)
+    };
+    assert!(!signed_in(5), "a token is stored, and it wins");
+    portal::clear_token();
+    assert!(!signed_in(48));
+    assert!(signed_in(5));
+    *w.stub.state.links_status.lock().unwrap() = 401;
+    w.reconcile();
+    let alerts = w.app.signin_alerts();
+    assert!(alerts.contains(&Alert::Portal), "{alerts:?}");
+    assert!(!alerts.contains(&Alert::PortalSoon), "signed out: that, and not that it will be");
+    portal::clear_session();
+}

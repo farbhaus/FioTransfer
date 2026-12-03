@@ -38,6 +38,7 @@ pub mod xfer;
 
 pub mod app;
 pub mod services;
+pub mod signin;
 
 pub use app::App;
 pub use host::Host;

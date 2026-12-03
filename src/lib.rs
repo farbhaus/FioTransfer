@@ -17,6 +17,7 @@
 
 pub mod app;
 
+pub use fiotransfer_core::signin;
 pub use fiotransfer_core::{
     api, auth, config, history, host, limiter, localcert, login, netx, notify, portal, secret,
     services, share, update, xfer, App, Host, VERSION,
