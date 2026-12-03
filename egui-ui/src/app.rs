@@ -34,7 +34,7 @@ use egui::{
     Align2, Frame, Id, Label, Layout, Order, Rect, RichText, Sense, Vec2, pos2, vec2,
 };
 
-use crate::model::{Toast, ToastKind, UiState, View};
+use crate::model::{Request, Toast, ToastKind, UiState, View};
 use crate::theme;
 
 // ---------------------------------------------------------------------------
@@ -128,6 +128,7 @@ impl FioApp {
         self.drive_shell(ctx);
         self.tick_toasts(ctx);
         self.sidebar(ctx);
+        signin_banner(ctx, &mut self.state);
         self.screen(ctx);
         // Over whichever screen opened it (Transfers, or the watch editor).
         crate::views::dest::show(ctx, &mut self.state);
@@ -257,6 +258,44 @@ impl eframe::App for FioApp {
     /// a resize or a slow frame never shows grey behind the panels.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         theme::BASE.to_normalized_gamma_f32()
+    }
+}
+
+/// One line per missing sign-in, above whichever screen is showing. It stays
+/// until the sign-in is back: there is nothing to dismiss.
+fn signin_banner(ctx: &egui::Context, state: &mut UiState) {
+    if state.signin_alerts.is_empty() {
+        return;
+    }
+    let (mut login, mut settings) = (false, false);
+    egui::TopBottomPanel::top("fio-signin-banner")
+        .show_separator_line(false)
+        .frame(Frame::new().fill(theme::CARD).inner_margin(egui::Margin::symmetric(28, 10)))
+        .show(ctx, |ui| {
+            for alert in &state.signin_alerts {
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Sign in").clicked() {
+                            if alert.portal {
+                                settings = true;
+                            } else {
+                                login = true;
+                            }
+                        }
+                        ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.label(RichText::new(&alert.title).strong().color(theme::ERROR_TEXT));
+                            ui.add(Label::new(RichText::new(&alert.text).color(theme::TEXT)).truncate())
+                                .on_hover_text(&alert.text);
+                        });
+                    });
+                });
+            }
+        });
+    if login {
+        state.ask(Request::Login);
+    }
+    if settings {
+        state.view = View::Settings;
     }
 }
 

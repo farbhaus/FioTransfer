@@ -199,6 +199,7 @@ pub fn fixture_state(view: View) -> UiState {
     ];
 
     UiState {
+        signin_alerts: Vec::new(),
         view,
         logged_in: true,
         user: Some(User {

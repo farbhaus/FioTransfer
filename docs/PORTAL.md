@@ -52,6 +52,9 @@ Settings → **Portal**:
 | **Lane labels** | What Watch Folders calls each project's two lanes. Default `Inbound` and `Outbound`. Only the words on screen; no folder moves. |
 | **Enabled** | Checks Portal every 30 s. Off by default: nothing is contacted until you turn it on. |
 
+A Portal sign-in lasts 14 days, however much it's used. FioTransfer warns a day before it ends, and again when
+it has: a notification, a red dot on the menu bar icon, and a banner in the window.
+
 **Reconcile now** checks at once. The status line says what the last check did, or why it failed.
 
 ## What Portal sends

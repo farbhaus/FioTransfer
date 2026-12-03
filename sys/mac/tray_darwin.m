@@ -235,7 +235,7 @@ static NSImage *fioTrayImage(BOOL failed) {
 		[[NSBezierPath bezierPathWithOvalInRect:dot] fill];
 		return YES;
 	}];
-	img.accessibilityDescription = @"FioTransfer, transfer failed";
+	img.accessibilityDescription = @"FioTransfer, needs attention";
 	return img;
 }
 
@@ -243,7 +243,6 @@ static NSImage *fioTrayImage(BOOL failed) {
 // touches either only when it changes, not on every tick (setting a tooltip
 // takes down one that is showing).
 static BOOL fioTrayFailed;
-static int fioTrayTipCount;
 
 void fioTrayInit(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
@@ -286,26 +285,26 @@ void fioTrayInit(void) {
 
 // fioTraySet draws the menu and the icon. `failed` is how many failed transfers
 // in the queue nobody has ignored: while it is not zero the icon
-// carries a red dot, and its tooltip says how many.
-void fioTraySet(const char *status, const char *title, int login, const char *update, int failed) {
+// carries a red dot, and its tooltip says how many. `alert` (a lost sign-in, or
+// empty) does the same.
+void fioTraySet(const char *status, const char *title, int login, const char *update, int failed, const char *alert) {
 	NSString *s = [NSString stringWithUTF8String:status];
 	NSString *t = [NSString stringWithUTF8String:title];
 	NSString *u = [NSString stringWithUTF8String:update];
+	NSString *a = [NSString stringWithUTF8String:alert];
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (!fioItem) return;
 		fioStatusLine.title = s;
 		fioItem.button.title = t;
-		BOOL dot = failed > 0;
+		BOOL dot = failed > 0 || a.length > 0;
 		if (dot != fioTrayFailed) {
 			fioTrayFailed = dot;
 			fioItem.button.image = fioTrayImage(dot);
 		}
-		if (failed != fioTrayTipCount || !fioItem.button.toolTip) {
-			fioTrayTipCount = failed;
-			fioItem.button.toolTip = dot
-				? [NSString stringWithFormat:@"FioTransfer — %d transfer%s failed", failed, failed == 1 ? "" : "s"]
-				: @"FioTransfer";
-		}
+		NSString *tip = @"FioTransfer";
+		if (a.length) tip = [tip stringByAppendingFormat:@" — %@", a];
+		if (failed > 0) tip = [tip stringByAppendingFormat:@" — %d transfer%s failed", failed, failed == 1 ? "" : "s"];
+		if (![tip isEqualToString:fioItem.button.toolTip]) fioItem.button.toolTip = tip;
 		fioLoginItem.state = login ? NSControlStateValueOn : NSControlStateValueOff;
 		fioUpdateItem.hidden = u.length == 0;
 		fioCheckItem.hidden = u.length > 0; // the update item takes its place

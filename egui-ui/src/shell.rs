@@ -48,7 +48,7 @@ use fiotransfer_core::xfer::{AccountDownloadOptions, DownloadOptions, LinkInfo};
 use crate::menubar;
 use crate::model::{
     cut_path, fmt_bytes, in_block_order, Crumb, DestMode, DestNode, DestPicker, HistoryRow,
-    LinkInfo as UiLinkInfo, PortalView, Request, ToastKind, UiState, UpdateState, View, WatchEditor,
+    LinkInfo as UiLinkInfo, PortalView, Request, SigninAlert, ToastKind, UiState, UpdateState, View, WatchEditor,
     WatchRow,
 };
 use crate::platform;
@@ -1018,6 +1018,16 @@ impl Shell {
 
     fn apply_state(&mut self, ui: &mut UiState, state: State) {
         ui.logged_in = state.logged_in;
+        ui.signin_alerts = self
+            .app
+            .signin_alerts()
+            .into_iter()
+            .map(|s| SigninAlert {
+                portal: s.is_portal(),
+                title: s.title().to_string(),
+                text: s.consequence().to_string(),
+            })
+            .collect();
         ui.user = state.user;
         ui.settings = state.settings;
         fiotransfer_sys::tray::set_quit_hides(!ui.settings.cmd_q_quits);

@@ -159,6 +159,20 @@ fn json_body(data: &[u8]) -> Result<Value, PortalErr> {
     }))
 }
 
+impl PortalErr {
+    /// Whether this means "not signed in": no credential, or one Portal refused.
+    /// Portal being down or answering nonsense is not that.
+    pub fn signed_out(&self) -> bool {
+        matches!(
+            self,
+            PortalErr::NoToken
+                | PortalErr::SessionFor { .. }
+                | PortalErr::SessionExpired { .. }
+                | PortalErr::Status { status: 401 | 403, .. }
+        )
+    }
+}
+
 impl std::fmt::Display for PortalErr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -330,6 +344,13 @@ impl Session {
     /// [`PortalErr::SessionExpired`].
     pub fn is_empty(&self) -> bool {
         self.cookies.is_empty()
+    }
+
+    /// When Portal stops accepting this session (unix seconds): the time it was
+    /// signed, which Portal writes in the cookie (`payload.time.signature`),
+    /// plus its `Max-Age`. `None` for a cookie that isn't in that shape.
+    pub fn expires(&self) -> Option<i64> {
+        self.cookies.iter().find_map(|c| cookie_expires(c))
     }
 }
 
@@ -787,6 +808,23 @@ fn cookie_pair(set_cookie: &str) -> Option<(&str, &str)> {
     } else {
         Some((name, value))
     }
+}
+
+/// See [`Session::expires`].
+fn cookie_expires(set_cookie: &str) -> Option<i64> {
+    use base64::Engine;
+    let (_, value) = cookie_pair(set_cookie)?;
+    let mut parts = value.rsplit('.');
+    let (_signature, time) = (parts.next()?, parts.next()?);
+    parts.next()?; // the payload
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(time).ok()?;
+    // Four bytes until 2106; anything else is not a time.
+    let signed = u32::from_be_bytes(bytes.try_into().ok()?) as i64;
+    let age = set_cookie.split(';').find_map(|part| {
+        let (k, v) = part.trim().split_once('=')?;
+        k.eq_ignore_ascii_case("max-age").then(|| v.trim().parse::<u32>().ok())?
+    })?;
+    Some(signed + age as i64)
 }
 
 /// A stored cookie as it is sent to this Portal.
@@ -1434,6 +1472,20 @@ mod tests {
             base: base.to_string(),
             email: "chaos@localhost".to_string(),
             cookies: vec!["portal_session=eyJ1c2VyX2lkIjoiYWJjIn0.auQbjA.sig; path=/; Max-Age=1209600; httponly; samesite=lax; secure".to_string()],
+        }
+    }
+
+    #[test]
+    fn a_session_ends_max_age_after_the_time_in_its_cookie() {
+        use base64::Engine;
+        let cookie = |t: u32, rest: &str| {
+            let b = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(t.to_be_bytes());
+            Session { cookies: vec![format!("portal_session=eyJ1IjoiYSJ9==.{b}.sig; path=/{rest}")], ..Default::default() }
+        };
+        assert_eq!(cookie(1_796_000_000, "; Max-Age=1209600; httponly").expires(), Some(1_797_209_600));
+        assert_eq!(cookie(1_796_000_000, "; httponly").expires(), None, "no Max-Age");
+        for odd in ["portal_session=abc; Max-Age=1209600", "portal_session=a.!!.c; Max-Age=1209600", "portal_session=a.YWI.c; Max-Age=1209600"] {
+            assert_eq!(Session { cookies: vec![odd.into()], ..Default::default() }.expires(), None, "{odd}");
         }
     }
 

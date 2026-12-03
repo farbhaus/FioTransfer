@@ -9,7 +9,7 @@
 //! (`egui-ui`), the CLI and the bench all drive the same logic.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -131,6 +131,11 @@ pub struct App {
     /// The last Portal reconcile, for the status line.
     portal_last: Mutex<Option<portal::agent::Report>>,
     portal_running: AtomicBool,
+    /// Portal's last check found no sign-in it would accept (`signin.rs`).
+    pub(crate) portal_signed_out: AtomicBool,
+    /// When Portal's session ends (unix seconds); 0 when unknown, or when a
+    /// bearer token, which doesn't end, is what the calls use.
+    pub(crate) portal_expires: AtomicI64,
     /// Whether a Portal credential is stored. Cached because the status line is
     /// drawn every frame and reading the Keychain is neither free nor silent.
     /// It is refreshed when a credential is stored and at every reconcile.
@@ -199,6 +204,8 @@ impl App {
             space_deleting: Mutex::new(Default::default()),
             portal_last: Mutex::new(None),
             portal_running: AtomicBool::new(false),
+            portal_signed_out: AtomicBool::new(false),
+            portal_expires: AtomicI64::new(0),
             portal_signed_in: AtomicBool::new(false),
             portal_email: Mutex::new(String::new()),
             portal_pending: Mutex::new(None),
@@ -248,6 +255,14 @@ impl App {
         if let Some(h) = self.host.lock().unwrap().as_ref() {
             h.emit(event, payload);
         }
+    }
+
+    /// A sign-in was lost or came back (`signin.rs`).
+    pub(crate) fn signin_changed(&self) {
+        if !self.auth.logged_in() {
+            self.forget_user();
+        }
+        self.state_changed();
     }
 
     fn state_changed(&self) {
@@ -341,6 +356,7 @@ impl App {
         // Portal's poller: idle until Portal is switched on in the settings.
         self.refresh_portal_credential();
         portal::agent::spawn(Arc::clone(self));
+        crate::signin::spawn(Arc::clone(self));
     }
 
     /// The signed-in user for a link that asks who is downloading: the cached
@@ -1227,8 +1243,10 @@ impl App {
     /// reconcile.
     fn refresh_portal_credential(&self) {
         let session = portal::session();
-        self.portal_signed_in
-            .store(portal::token().is_some() || session.is_some(), Ordering::Relaxed);
+        let token = portal::token().is_some();
+        self.portal_signed_in.store(token || session.is_some(), Ordering::Relaxed);
+        let expires = session.as_ref().filter(|_| !token).and_then(|s| s.expires()).unwrap_or(0);
+        self.portal_expires.store(expires, Ordering::Relaxed);
         *self.portal_email.lock().unwrap() = session.map(|s| s.email).unwrap_or_default();
     }
 
@@ -1271,6 +1289,10 @@ impl App {
         }
         let rep = portal::agent::reconcile(self).await;
         self.refresh_portal_credential();
+        // A Portal that couldn't be reached says nothing about the sign-in.
+        if rep.signed_out || rep.error.is_empty() {
+            self.portal_signed_out.store(rep.signed_out, Ordering::Relaxed);
+        }
         *self.portal_last.lock().unwrap() = Some(rep.clone());
         // One heartbeat after each reconcile that read Portal (every poller
         // tick, changed or not, so "last seen" stays honest), while
@@ -1299,6 +1321,7 @@ impl App {
         let tok = token.trim();
         if !tok.is_empty() {
             portal::set_token(tok)?;
+            self.portal_signed_out.store(false, Ordering::Relaxed);
             self.refresh_portal_credential();
         }
         let root = root.trim().to_string();
@@ -1389,6 +1412,7 @@ impl App {
         };
         let session = client.session().ok_or_else(|| "the sign-in produced no session".to_string())?.named(&email);
         portal::save_session(&session)?;
+        self.portal_signed_out.store(false, Ordering::Relaxed);
         // Only the email changes. The file is not adopted wholesale: a
         // settings.json this app has not written holds defaults, and adopting it
         // would lose the address the user just signed in to.
@@ -1414,6 +1438,7 @@ impl App {
         };
         match client.login_totp(code).await {
             Ok(()) => {
+                self.portal_signed_out.store(false, Ordering::Relaxed);
                 *self.portal_pending.lock().unwrap() = None;
                 // Portal's own name for the account, which the code step read
                 // from `/api/auth/me`; the typed address is the fallback and is
