@@ -276,7 +276,11 @@ impl AuthManager {
         let redirect = redirect_uri(port);
 
         let lc = localcert::local_cert()?;
-        localcert::trust_local_cert(&lc.ca_path);
+        // Before the browser opens: untrusted, the callback page is a
+        // certificate warning and the sign-in never comes back. It can wait on
+        // a password prompt, so it runs off the runtime.
+        let ca = lc.ca_path.clone();
+        tokio::task::spawn_blocking(move || localcert::trust_local_cert(&ca)).await.map_err(|e| e.to_string())??;
         let tls = lc.config;
 
         // localhost may resolve to IPv4 or IPv6; listen on both.

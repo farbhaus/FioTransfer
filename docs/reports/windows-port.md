@@ -202,9 +202,11 @@ compiled.
 4. **The app's macOS-shaped runtime paths still compile and still do nothing on
    Windows.** This task was a compile port, and these are the next job:
    * `notify.rs` → `/usr/bin/osascript`: no notification banner on Windows.
-   * `localcert.rs` → `/usr/bin/security`: the local CA for the `https://localhost`
-     OAuth callback is never trusted, so Adobe sign-in would fail at the
-     certificate.
+   * `localcert.rs`: the local CA for the `https://localhost` OAuth callback
+     now goes into the user's Trusted Root store with `certutil -user
+     -addstore Root` (Windows asks the user to confirm), and sign-in stops with
+     a message if it isn't there afterwards. Written from `certutil`'s
+     documented behaviour and not yet run on Windows.
    * `update.rs` → `ditto`, `xattr`, `codesign`, `plutil`, and it downloads
      `FioTransfer-<version>-macOS.zip` for a `.app` bundle: the self-updater is
      macOS-only on every platform. The Windows installer (NSIS) owns updates

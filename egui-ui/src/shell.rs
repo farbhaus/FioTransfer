@@ -608,6 +608,12 @@ impl Shell {
                 }
             },
             Request::Login => {
+                // Sign in uses the saved Client ID: save what is in the field
+                // first, so a pasted ID works without its own Save.
+                if let Err(err) = self.app.set_client_id(&ui.settings.client_id) {
+                    ui.push_toast(err, ToastKind::Err);
+                    return;
+                }
                 self.login_seq += 1;
                 let seq = self.login_seq;
                 let (app, tx) = (self.app.clone(), self.tx.clone());
@@ -885,6 +891,8 @@ impl Shell {
             Done::LoginFailed { seq, error } => {
                 if seq == self.login_seq {
                     ui.push_toast(error, ToastKind::Err);
+                    // The screen follows the app: no session was kept.
+                    self.read_state(ui);
                 }
             }
             Done::Update(status) => ui.update = UpdateState::from_core(&status),

@@ -232,7 +232,7 @@ upload ledger records parts and the download ledger records blocks.
 ```
 core/src/api.rs        Frame.io V4 client (same routes, limits and retry rules)
 core/src/auth.rs       Adobe IMS PKCE, localhost https callback
-core/src/localcert.rs  the local CA macOS trusts, name-constrained to localhost
+core/src/localcert.rs  the local CA (Keychain / Windows Root store / NSS), name-constrained to localhost
 core/src/config.rs     settings.json under ~/Library/Application Support/FioTransfer
 core/src/host.rs       what a front end must supply: panels, clipboard, window, quit
 core/src/history/      SQLite history, watch rows, unfinished uploads, monthly log

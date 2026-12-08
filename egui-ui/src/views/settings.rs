@@ -474,15 +474,21 @@ fn setup_line(ui: &mut egui::Ui, state: &mut UiState, action: &mut Option<Action
                     *action = Some(Action::CopyRedirect(uri.clone()));
                 }
             });
-            step(ui, "4", "Copy the Client ID above");
-            step(
-                ui,
-                "5",
-                "On first sign-in, macOS asks for your password once to trust FioTransfer's local certificate",
-            );
+            step(ui, "4", "Paste the project's Client ID into the field above and click Save");
+            step(ui, "5", TRUST_STEP);
         });
     });
 }
+
+/// Setup's last step: what the first sign-in asks of this platform to trust
+/// FioTransfer's local certificate (`localcert::trust_local_cert`).
+const TRUST_STEP: &str = if cfg!(target_os = "macos") {
+    "On first sign-in, macOS asks for your password once to trust FioTransfer's local certificate"
+} else if cfg!(target_os = "windows") {
+    "On first sign-in, Windows asks to install FioTransfer's local certificate: choose Yes"
+} else {
+    "On first sign-in, FioTransfer adds its local certificate to Chrome and Firefox (this needs certutil, from libnss3-tools); restart Firefox if it was open"
+};
 
 fn step(ui: &mut egui::Ui, number: &str, text: &str) {
     ui.horizontal_wrapped(|ui| {

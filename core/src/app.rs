@@ -732,10 +732,36 @@ impl App {
             .map_err(|e| e)?;
         self.forget_user();
         self.show_window();
-        if self.fetch_user().await.is_none() {
-            return Err("Frame.io rejected the Adobe sign-in (is the Frame.io API added to the Adobe project?)".into());
+        // Adobe's sign-in is only half of it: Frame.io has to accept the
+        // account too. If it doesn't, the session Adobe just issued is dropped;
+        // kept, the next state read (a Save in Settings) showed "Signed in" for
+        // an account Frame.io refuses.
+        let checked = tokio::time::timeout(Duration::from_secs(15), self.api.me(&CancellationToken::new())).await;
+        *self.me_tried.lock().unwrap() = Some(Instant::now());
+        let refusal = match checked {
+            Ok(Ok(user)) => {
+                *self.me.lock().unwrap() = Some(user);
+                return Ok(self.get_state());
+            }
+            Ok(Err(e)) => signin_refusal(&e),
+            Err(_) => "Adobe signed you in, but Frame.io didn't answer within 15 seconds. Try signing in again.".to_string(),
+        };
+        self.auth.logout();
+        self.forget_user();
+        Err(refusal)
+    }
+
+    /// Saves the Adobe Client ID alone, as Sign in does with what is in the
+    /// field: an ID pasted but never saved failed with "no Adobe Client ID set"
+    /// while it was on screen. An empty field leaves the saved ID alone.
+    pub fn set_client_id(&self, client_id: &str) -> Result<(), String> {
+        let id = client_id.trim().to_string();
+        if id.is_empty() || self.settings().client_id == id {
+            return Ok(());
         }
-        Ok(self.get_state())
+        let saved = config::update(|cur| cur.client_id = id.clone()).map_err(|e| e.to_string())?;
+        *self.settings.lock().unwrap() = saved;
+        Ok(())
     }
 
     pub fn logout(&self) -> State {
@@ -1500,6 +1526,19 @@ fn gone(e: &api::ApiErr) -> String {
     }
 }
 
+/// Why sign-in stopped after Adobe signed the user in: Frame.io's own words,
+/// and for a refusal the likeliest cause. The V4 API only knows accounts that
+/// are on Adobe; a legacy Frame.io account under the same email is refused.
+fn signin_refusal(e: &api::ApiErr) -> String {
+    match e.status() {
+        Some(401) | Some(403) => format!(
+            "Adobe signed you in, but Frame.io refused the account ({}). FioTransfer needs a Frame.io account that is on Adobe (Frame.io V4); a legacy Frame.io account isn't accepted, even under the same email. If yours is on Adobe, check that the Frame.io API is added to the Adobe project.",
+            e
+        ),
+        _ => format!("Adobe signed you in, but Frame.io couldn't confirm the account: {}. Try signing in again.", e),
+    }
+}
+
 fn today() -> String {
     let secs = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
     let days = secs / 86_400;
@@ -1859,5 +1898,16 @@ mod tests {
         let v = serde_json::to_value(SpacePayload::default()).expect("payload serialises");
         assert_eq!(v["projects"], serde_json::json!([]));
         assert_eq!(v["accounts"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_refused_sign_in_says_why() {
+        let refused = api::ApiErr::Status(crate::netx::ApiError { status: 403, body: "account not found".into() });
+        let text = signin_refusal(&refused);
+        assert!(text.contains("403") && text.contains("account not found"), "Frame.io's reason is kept: {text}");
+        assert!(text.contains("legacy Frame.io account"), "{text}");
+        let down = api::ApiErr::Other("connection reset".into());
+        let text = signin_refusal(&down);
+        assert!(text.contains("connection reset") && !text.contains("legacy"), "{text}");
     }
 }
