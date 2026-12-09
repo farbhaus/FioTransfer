@@ -13,7 +13,9 @@ cd "$(dirname "$0")/.."
 git fetch --quiet --force origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || true
 
 if [ "$(git cat-file -t "$tag")" = tag ]; then
-	notes=$(git tag -l --format='%(contents)' "$tag")
+	# %(contents) ends with the tag's signature when it has one (git tag -s);
+	# %(contents:body) would leave that out but runs the first paragraph together.
+	notes=$(git tag -l --format='%(contents)' "$tag" | sed -E '/^-----BEGIN (PGP|SSH|SIGNED) (SIGNATURE|MESSAGE)-----$/,$d')
 else
 	prev=$(git describe --tags --abbrev=0 "$tag^" 2>/dev/null || true)
 	range=$tag
