@@ -10,7 +10,10 @@
 #
 # Optional signing/notarization (all must be set to notarize):
 #   MACOS_SIGN_IDENTITY   "Developer ID Application: Name (TEAMID)"; ad-hoc signed if unset
-#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD   for notarytool
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD   for notarytool (CI), or
+#   NOTARY_PROFILE        a profile saved with `xcrun notarytool store-credentials`
+#                         (a maintainer's Mac: the password stays in the keychain)
+#   REQUIRE_NOTARIZATION=1  fail instead of building an app Gatekeeper blocks (CI, for a release)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -41,26 +44,41 @@ mkdir -p build/bin
 BIN="$OUT/fiotransfer-egui" CLI="$OUT/fio" APP="$APP" VERSION="$VERSION" NO_SIGN=1 scripts/bundle.sh
 
 NOTARIZE=false
-if [[ -n "${MACOS_SIGN_IDENTITY:-}" && -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]]; then
-  NOTARIZE=true
+NOTARY_AUTH=()
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    NOTARIZE=true
+    NOTARY_AUTH=(--keychain-profile "$NOTARY_PROFILE")
+  elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]]; then
+    NOTARIZE=true
+    NOTARY_AUTH=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD")
+  else
+    echo "::warning title=Not notarized::signed with $MACOS_SIGN_IDENTITY but not notarized, so Gatekeeper still blocks the first launch"
+  fi
+fi
+if [[ -n "${REQUIRE_NOTARIZATION:-}" ]] && ! $NOTARIZE; then
+  echo "::error title=Not notarized::REQUIRE_NOTARIZATION is set, but MACOS_SIGN_IDENTITY and the notarytool credentials aren't"
+  exit 1
 fi
 
 # Submit to Apple's notary service; print the log and fail unless Accepted.
 notarize() {
   local out id status
-  out="$(xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-    --password "$APPLE_APP_PASSWORD" --wait --output-format json)"
+  out="$(xcrun notarytool submit "$1" "${NOTARY_AUTH[@]}" --wait --output-format json)"
   id="$(plutil -extract id raw -o - - <<<"$out")"
   status="$(plutil -extract status raw -o - - <<<"$out")"
   echo "notarization $id: $status"
   if [[ "$status" != "Accepted" ]]; then
-    xcrun notarytool log "$id" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+    xcrun notarytool log "$id" "${NOTARY_AUTH[@]}"
     exit 1
   fi
 }
 
 if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
-  codesign --force --deep --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$APP"
+  # Inside out, no --deep: the notary service refuses any executable in the
+  # bundle that lacks the hardened runtime or a secure timestamp, `fio` included.
+  codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$APP/Contents/MacOS/fio"
+  codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$APP"
 else
   codesign --force --deep --sign - "$APP"
 fi
