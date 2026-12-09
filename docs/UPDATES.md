@@ -309,10 +309,13 @@ changed.
 
 ## What is not verified
 
-* **The macOS bundle is ad-hoc signed, not signed with a certificate.** It is not
-  notarised. Gatekeeper will still ask the user to confirm the first launch of a
-  downloaded build. The minisign signature says "this is the file the project
-  built"; it says nothing to Gatekeeper.
+* **A copy that is still ad-hoc signed accepts an update from any team.** The
+  macOS bundle is Developer ID signed and notarised, and the installer refuses
+  an update signed by a team other than the running copy's. Releases before the
+  first notarised one were ad-hoc signed, though: such a copy has no team to
+  compare, so for it the minisign signature is the only check. It holds the
+  Developer ID's team from the update on. (The minisign signature says "this is
+  the file the project built"; the Developer ID signature is what Gatekeeper reads.)
 * **The Windows installer has no Authenticode signature**, so SmartScreen may
   warn. Its minisign signature is what the updater checks.
 * **The first download is the weak link only in the sense that it is a download.**

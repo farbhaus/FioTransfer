@@ -3,8 +3,9 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/farbhaus/FioTransfer/main/scripts/install.sh | sh
 #
-# Files downloaded with curl aren't quarantined, so Gatekeeper doesn't block
-# the ad-hoc signed app the way it does after a browser download.
+# Releases are notarized, so Gatekeeper opens the app however it was downloaded.
+# (Older ones were ad-hoc signed; curl doesn't quarantine what it downloads, so
+# they opened from here too.)
 set -eu
 
 REPO=farbhaus/FioTransfer

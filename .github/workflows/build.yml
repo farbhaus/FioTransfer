@@ -77,8 +77,9 @@ jobs:
           # The screen snapshots render through wgpu, which a runner may not have.
           cargo test --locked -p fiotransfer-egui --lib --bins --test prop_space
 
-      # Optional Developer ID signing + notarization. Without these secrets the
-      # app is ad-hoc signed and Gatekeeper blocks its first launch.
+      # Developer ID signing + notarization. Without these secrets (a fork, a pull
+      # request from one) the app is ad-hoc signed and Gatekeeper blocks its first
+      # launch; a release refuses to build that way (REQUIRE_NOTARIZATION below).
       # Step `if:` can't see a step's own env or `secrets`, so detect them here.
       - name: Check for signing secrets
         id: signing
@@ -109,6 +110,8 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          # The release notes no longer tell anyone how to get past Gatekeeper.
+          REQUIRE_NOTARIZATION: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
         run: scripts/package.sh "$VERSION"
 
       # The universal zip serves both Mac architectures in latest.json.
@@ -255,9 +258,8 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # The first-launch notice, then what's new: the tag's message (git tag -a
-      # vX.Y.Z -F notes.md), or the commit subjects since the previous tag when
-      # the tag has none. Drop the notice once releases are notarized.
+      # What's new: the tag's message (git tag -a vX.Y.Z -F notes.md), or the
+      # commit subjects since the previous tag when the tag has none.
       - name: Release notes
         env:
           TAG: ${{ github.ref_name }}

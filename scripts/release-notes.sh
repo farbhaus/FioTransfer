@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints a release's notes: the first-launch notice, then what's new in <tag>.
+# Prints what's new in <tag>, for the release's notes.
 # What's new is the tag's message for an annotated tag (git tag -a vX.Y.Z -F
 # notes.md), otherwise the subjects of the commits since the previous tag,
 # leaving out those that only touch tests, CI or docs.
@@ -25,7 +25,6 @@ else
 	done)
 fi
 
-cat .github/release-notice.md
 if [ -n "$notes" ]; then
-	printf '\n### What'\''s new\n\n%s\n' "$notes"
+	printf '### What'\''s new\n\n%s\n' "$notes"
 fi
